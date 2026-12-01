@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ParkControl - Sistema de Estacionamento</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f4f6f9; }
+        .vaga-card { transition: transform 0.2s; border-width: 2px; }
+        .vaga-card:hover { transform: translateY(-3px); }
+        .vaga-livre { border-color: #198754; background-color: #f0fff4; }
+        .vaga-ocupada { border-color: #dc3545; background-color: #fff5f5; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-dark bg-dark mb-4">
+    <div class="container">
+        <span class="navbar-brand mb-0 h1">🚗 ParkControl - Gestão de Estacionamento</span>
+        <span class="text-light small">SQLite + Python Flask</span>
+    </div>
+</nav>
+
+<div class="container">
+    <!-- Abas de Navegação -->
+    <ul class="nav nav-tabs mb-4" id="myTab" role="tablist">
+        <li class="nav-item">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#patio" type="button">🅿️ Controle de Pátio & Vagas</button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#cadastros" type="button" onclick="carregarVeiculos()">📋 Clientes & Veículos</button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#relatorios" type="button" onclick="carregarRelatorios()">📊 Relatórios & Financeiro</button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- ABA 1: CONTROLE DE PÁTIO -->
+        <div class="tab-pane fade show active" id="patio">
+            <div class="row">
+                <!-- Formulário de Entrada Rápida -->
+                <div class="col-md-4 mb-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-primary text-white fw-bold">Registrar Entrada</div>
+                        <div class="card-body">
+                            <form id="formEntrada">
+                                <div class="mb-3">
+                                    <label class="form-label">Placa do Veículo</label>
+                                    <input type="text" id="entradaPlaca" class="form-control text-uppercase" placeholder="ABC1D23" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Selecione a Vaga Livre</label>
+                                    <select id="entradaVaga" class="form-select" required></select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Plano / Cobrança</label>
+                                    <select id="entradaModalidade" class="form-select">
+                                        <option value="hora">Por Hora (R$ {{ "%.2f"|format(tarifas.hora) }}/h)</option>
+                                        <option value="diaria">Diária (R$ {{ "%.2f"|format(tarifas.diaria) }})</option>
+                                        <option value="mensal">Mensalista (R$ {{ "%.2f"|format(tarifas.mensal) }})</option>
+                                        <option value="anual">Anual (R$ {{ "%.2f"|format(tarifas.anual) }})</option>
+                                    </select>
+                                </div>
+                                <button type="submit" class="btn btn-success w-100">Confirmar Entrada</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Tabela de Preços -->
+                    <div class="card shadow-sm mt-3">
+                        <div class="card-header bg-secondary text-white fw-bold">Tabela de Preços</div>
+                        <ul class="list-group list-group-flush">
+                            <li class="list-group-item d-flex justify-content-between"><span>Hora / Fração:</span> <strong>R$ {{ "%.2f"|format(tarifas.hora) }}</strong></li>
+                            <li class="list-group-item d-flex justify-content-between"><span>Diária (24h):</span> <strong>R$ {{ "%.2f"|format(tarifas.diaria) }}</strong></li>
+                            <li class="list-group-item d-flex justify-content-between"><span>Plano Mensal:</span> <strong>R$ {{ "%.2f"|format(tarifas.mensal) }}</strong></li>
+                            <li class="list-group-item d-flex justify-content-between"><span>Plano Anual:</span> <strong>R$ {{ "%.2f"|format(tarifas.anual) }}</strong></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Mapa Visual de Vagas -->
+                <div class="col-md-8">
+                    <h5 class="mb-3">Mapa de Vagas em Tempo Real</h5>
+                    <div class="row g-3" id="gridVagas"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 2: CADASTRO DE CLIENTES E VEÍCULOS -->
+        <div class="tab-pane fade" id="cadastros">
+            <div class="row">
+                <div class="col-md-5">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-header bg-dark text-white fw-bold">Novo Cadastro (Cliente + Veículo)</div>
+                        <div class="card-body">
+                            <form id="formCadastro">
+                                <h6 class="text-primary">Dados do Cliente (Opcional para avulsos)</h6>
+                                <div class="mb-2">
+                                    <input type="text" id="cadNome" class="form-control" placeholder="Nome Completo">
+                                </div>
+                                <div class="row mb-2">
+                                    <div class="col"><input type="text" id="cadCpf" class="form-control" placeholder="CPF"></div>
+                                    <div class="col"><input type="text" id="cadTelefone" class="form-control" placeholder="Telefone"></div>
+                                </div>
+                                <div class="mb-3">
+                                    <select id="cadPlano" class="form-select">
+                                        <option value="Avulso">Cliente Avulso</option>
+                                        <option value="Mensal">Cliente Mensalista</option>
+                                        <option value="Anual">Cliente Anual</option>
+                                    </select>
+                                </div>
+
+                                <h6 class="text-primary">Dados do Veículo (Obrigatório)</h6>
+                                <div class="row mb-2">
+                                    <div class="col"><input type="text" id="cadPlaca" class="form-control text-uppercase" placeholder="Placa *" required></div>
+                                    <div class="col"><input type="number" id="cadAno" class="form-control" placeholder="Ano (ex: 2023)" required></div>
+                                </div>
+                                <div class="mb-2">
+                                    <input type="text" id="cadModelo" class="form-control" placeholder="Marca / Modelo (ex: Honda Civic) *" required>
+                                </div>
+                                <div class="row mb-3">
+                                    <div class="col">
+                                        <input type="text" id="cadCor" class="form-control" placeholder="Cor *" required>
+                                    </div>
+                                    <div class="col">
+                                        <select id="cadTipo" class="form-select">
+                                            <option value="Carro">Carro</option>
+                                            <option value="Moto">Moto</option>
+                                            <option value="Caminhonete">Caminhonete/SUV</option>
+                                        </select>
+                                    </div>
+                                    <div class="col">
+                                        <select id="cadTamanho" class="form-select">
+                                            <option value="Pequeno">Pequeno</option>
+                                            <option value="Médio" selected>Médio</option>
+                                            <option value="Grande">Grande</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-primary w-100">Salvar Cadastro</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-7">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-secondary text-white fw-bold">Veículos e Clientes Cadastrados</div>
+                        <div class="card-body table-responsive">
+                            <table class="table table-striped table-hover align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>Placa</th>
+                                        <th>Veículo</th>
+                                        <th>Tipo/Porte</th>
+                                        <th>Proprietário</th>
+                                        <th>Plano</th>
+                                        <th>Cadastrado em</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabelaVeiculos"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 3: RELATÓRIOS -->
+        <div class="tab-pane fade" id="relatorios">
+            <div class="row mb-4 text-center">
+                <div class="col-md-3">
+                    <div class="card bg-success text-white p-3">
+                        <h6>Faturamento Total</h6>
+                        <h3 id="relFaturamento">R$ 0,00</h3>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card bg-primary text-white p-3">
+                        <h6>Saídas Finalizadas</h6>
+                        <h3 id="relAtendimentos">0</h3>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card bg-info text-dark p-3">
+                        <h6>Vagas Livres</h6>
+                        <h3 id="relLivres">0</h3>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card bg-warning text-dark p-3">
+                        <h6>Vagas Ocupadas</h6>
+                        <h3 id="relOcupadas">0</h3>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm">
+                <div class="card-header bg-dark text-white fw-bold">Histórico Recente de Movimentações</div>
+                <div class="card-body table-responsive">
+                    <table class="table table-bordered table-hover">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Placa</th>
+                                <th>Veículo</th>
+                                <th>Vaga</th>
+                                <th>Modalidade</th>
+                                <th>Entrada</th>
+                                <th>Saída</th>
+                                <th>Valor Pago</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabelaHistorico"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // Carrega vagas ao iniciar
+    document.addEventListener("DOMContentLoaded", carregarVagas);
+
+    async function carregarVagas() {
+        const res = await fetch('/api/vagas');
+        const vagas = await res.json();
+        
+        const grid = document.getElementById('gridVagas');
+        const select = document.getElementById('entradaVaga');
+        grid.innerHTML = '';
+        select.innerHTML = '';
+
+        vagas.forEach(v => {
+            const livre = v.status === 'Livre';
+            if (livre) {
+                select.innerHTML += `<option value="${v.id}">Vaga ${v.numero} (${v.tipo})</option>`;
+            }
+
+            grid.innerHTML += `
+                <div class="col-md-4 col-sm-6">
+                    <div class="card vaga-card ${livre ? 'vaga-livre' : 'vaga-ocupada'} h-100">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h5 class="card-title mb-0">Vaga ${v.numero}</h5>
+                                <span class="badge ${v.tipo === 'Preferencial' ? 'bg-primary' : 'bg-secondary'}">${v.tipo}</span>
+                            </div>
+                            <p class="card-text mb-2">
+                                Status: <strong>${v.status}</strong><br>
+                                ${!livre ? `Placa: <span class="badge bg-dark">${v.placa}</span><br><small>Entrada: ${v.entrada}</small>` : '<small class="text-muted">Disponível para uso</small>'}
+                            </p>
+                            ${!livre ? `<button onclick="registrarSaida(${v.mov_id})" class="btn btn-sm btn-danger w-100">Registrar Saída & Cobrar</button>` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    // Registrar Entrada
+    document.getElementById('formEntrada').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            placa: document.getElementById('entradaPlaca').value,
+            vaga_id: document.getElementById('entradaVaga').value,
+            modalidade: document.getElementById('entradaModalidade').value
+        };
+        const res = await fetch('/api/entrada', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok) {
+            alert(data.mensagem);
+            document.getElementById('formEntrada').reset();
+            carregarVagas();
+        } else {
+            alert("Erro: " + data.erro);
+        }
+    });
+
+    // Registrar Saída
+    async function registrarSaida(movId) {
+        if (!confirm("Confirmar saída do veículo e calcular valor?")) return;
+        const res = await fetch(`/api/saida/${movId}`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+            alert(`${data.mensagem}\nPlaca: ${data.placa}\nTempo: ${data.tempo_horas}h\nTotal a Pagar: R$ ${data.valor_pago.toFixed(2)}`);
+            carregarVagas();
+        } else {
+            alert("Erro: " + data.erro);
+        }
+    }
+
+    // Salvar Cadastro Completo
+    document.getElementById('formCadastro').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            nome: document.getElementById('cadNome').value,
+            cpf: document.getElementById('cadCpf').value,
+            telefone: document.getElementById('cadTelefone').value,
+            plano: document.getElementById('cadPlano').value,
+            placa: document.getElementById('cadPlaca').value,
+            ano: document.getElementById('cadAno').value,
+            marca_modelo: document.getElementById('cadModelo').value,
+            cor: document.getElementById('cadCor').value,
+            tipo: document.getElementById('cadTipo').value,
+            tamanho: document.getElementById('cadTamanho').value
+        };
+        const res = await fetch('/api/cadastros', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok) {
+            alert(data.mensagem);
+            document.getElementById('formCadastro').reset();
+            carregarVeiculos();
+        } else {
+            alert("Erro: " + data.erro);
+        }
+    });
+
+    // Listar Veículos e Clientes
+    async function carregarVeiculos() {
+        const res = await fetch('/api/veiculos');
+        const lista = await res.json();
+        const tbody = document.getElementById('tabelaVeiculos');
+        tbody.innerHTML = '';
+        lista.forEach(item => {
+            tbody.innerHTML += `
+                <tr>
+                    <td><strong>${item.placa}</strong></td>
+                    <td>${item.marca_modelo} (${item.cor} - ${item.ano || '-'})</td>
+                    <td>${item.tipo} / ${item.tamanho}</td>
+                    <td>${item.cliente_nome || '<span class="text-muted">Avulso</span>'}</td>
+                    <td><span class="badge bg-info text-dark">${item.plano || 'Avulso'}</span></td>
+                    <td><small>${item.criado_em}</small></td>
+                </tr>
+            `;
+        });
+    }
+
+    // Carregar Relatórios
+    async function carregarRelatorios() {
+        const res = await fetch('/api/relatorios');
+        const rel = await res.json();
+        
+        document.getElementById('relFaturamento').innerText = `R$ ${rel.faturamento_total.toFixed(2)}`;
+        document.getElementById('relAtendimentos').innerText = rel.total_atendimentos;
+        document.getElementById('relLivres').innerText = rel.vagas_livres;
+        document.getElementById('relOcupadas').innerText = rel.vagas_ocupadas;
+
+        const tbody = document.getElementById('tabelaHistorico');
+        tbody.innerHTML = '';
+        rel.historico.forEach(h => {
+            tbody.innerHTML += `
+                <tr>
+                    <td>#${h.id}</td>
+                    <td><strong>${h.placa}</strong></td>
+                    <td>${h.marca_modelo || '-'}</td>
+                    <td>${h.vaga_numero}</td>
+                    <td class="text-uppercase">${h.modalidade_cobranca}</td>
+                    <td>${h.entrada}</td>
+                    <td>${h.saida || '-'}</td>
+                    <td>R$ ${h.valor_pago.toFixed(2)}</td>
+                    <td><span class="badge ${h.status === 'Ativo' ? 'bg-warning text-dark' : 'bg-success'}">${h.status}</span></td>
+                </tr>
+            `;
+        });
+    }
+</script>
+</body>
+</html>
